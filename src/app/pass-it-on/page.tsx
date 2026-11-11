@@ -30,14 +30,14 @@ const marketCategories = [
 export default function PassItOnPage() {
   if (isLocalDesignMode) return <main id="main" className={styles.boardPage}>
     <FeatureHero kind="market" eyebrow="중고거래" titleId="pass-it-on-title"
-      title={<>생활용품부터<br />자전거까지</>} description="필요한 물건을 찾고, 쓰던 물건을 나눠요." />
+      title={<>생활용품부터 옷까지,<br />함께 나눠요!</>} description="필요한 물건을 찾고, 쓰던 물건을 나눠요." />
     <div className={styles.boardContent}><LocalActivityBoard kind="market" hasPageHero /></div>
   </main>;
   return (
     <main id="main" className={`page coming-soon-page coming-soon-page--market ${styles.previewPage}`} data-market-page>
       <MarketPreviewMotion />
       <FeatureHero kind="market" eyebrow="중고거래" titleId="pass-it-on-title" motion="market"
-        title={<>생활용품부터<br />자전거까지</>} description="네덜란드 한인 학생끼리 자전거, 가구, 교재와 생활용품을 더 편하게 주고받을 수 있는 공간을 준비하고 있어요.">
+        title={<>생활용품부터 옷까지,<br />함께 나눠요!</>} description="네덜란드 한인 학생끼리 자전거, 가구, 교재와 생활용품을 더 편하게 주고받을 수 있는 공간을 준비하고 있어요.">
         <Link className="coming-soon-primary" href="/auth"><Bell aria-hidden size={17} />오픈 알림 받기</Link>
       </FeatureHero>
 

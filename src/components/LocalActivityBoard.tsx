@@ -49,7 +49,7 @@ export function LocalActivityBoard({ kind, history = false, recordId, viewMessag
       if (tab === "mine") return record.owned;
       if (tab === "saved") return record.saved;
       if (tab === "replies") return record.replies.some((reply) => reply.author === localNickname);
-      return record.messages.length > 0;
+      return record.messages.length > 0 || (isMarket && record.replies.length > 0);
     }
     return category === "전체" || record.category === category;
   });
@@ -90,9 +90,9 @@ export function LocalActivityBoard({ kind, history = false, recordId, viewMessag
   if (recordId && isMarket && selected) {
     return <MarketProductDetail product={selected}
       related={records.filter((record) => record.kind === "market" && record.id !== selected.id && !record.sold).slice(0, 3)}
-      contacting={contacting} onContact={() => setContacting(true)} onSave={() => toggleSaved(selected)}
+      contacting={contacting} onSave={() => toggleSaved(selected)}
       onToggleSold={() => change(selected.id, (record) => ({ ...record, sold: !record.sold }))}
-      onMessage={(event) => sendReply(event, true)} />;
+      onMessage={(event) => sendReply(event)} />;
   }
   if (recordId) {
     return <div className={styles.board}>

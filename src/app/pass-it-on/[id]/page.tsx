@@ -9,5 +9,5 @@ export default async function ActivityDetailPage({ params, searchParams }: {
   if (!isLocalDesignMode) notFound();
   const { id } = await params;
   const { view } = await searchParams;
-  return <main id="main" style={{ maxWidth: 728, margin: "0 auto", padding: "32px 20px 110px" }}><LocalActivityBoard key={id} kind="market" recordId={id} viewMessages={view === "messages"} /></main>;
+  return <main id="main" style={{ maxWidth: 1160, margin: "0 auto", padding: "40px 22px 100px" }}><LocalActivityBoard key={id} kind="market" recordId={id} viewMessages={view === "messages"} /></main>;
 }
