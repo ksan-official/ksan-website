@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { hasSupabaseConfig } from "@/lib/supabase";
+import { createBrowserSupabaseClient, hasSupabaseConfig } from "@/lib/supabase";
 
 type AdminSystemStatus = {
   supabase: boolean;
@@ -43,7 +43,10 @@ export default function AdminPage() {
   useEffect(() => {
     if (!configured) return;
 
-    fetch("/api/admin/status")
+    createBrowserSupabaseClient().auth.getSession()
+      .then(({ data }) => fetch("/api/admin/status", {
+        headers: { Authorization: `Bearer ${data.session?.access_token}` }
+      }))
       .then((response) => response.json())
       .then((nextStatus: AdminSystemStatus) => setSystemStatus(nextStatus))
       .catch(() =>

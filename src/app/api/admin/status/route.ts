@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireAdmin } from "@/lib/admin";
 import { ksanEvents } from "@/lib/events";
 import { createServiceSupabaseClient, getSupabaseServerSecretKey, hasSupabaseConfig } from "@/lib/supabase";
 
@@ -41,7 +42,14 @@ function startsAtFromDefaultEvent(date: string, time: string) {
   return `${date}T${hour}:${minute}:00.000Z`;
 }
 
-export async function GET() {
+function accessToken(request: Request) {
+  return request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
+}
+
+export async function GET(request: Request) {
+  const admin = await requireAdmin(accessToken(request));
+  if (!admin.ok) return NextResponse.json({ error: admin.error }, { status: 401 });
+
   if (!hasSupabaseConfig() || !getSupabaseServerSecretKey()) {
     return NextResponse.json({
       supabase: false,
