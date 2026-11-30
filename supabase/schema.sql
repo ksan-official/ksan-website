@@ -74,10 +74,6 @@ alter table public.business_posts add column if not exists requirements text;
 alter table public.business_posts add column if not exists image_url text;
 alter table public.business_posts add column if not exists image_urls text[] not null default '{}';
 alter table public.business_posts add column if not exists logo_url text;
-alter table public.about_entries add column if not exists sponsor_kind text not null default 'sponsor';
-alter table public.about_entries add column if not exists benefits text;
-alter table public.about_entries add column if not exists usage_guide text;
-alter table public.about_entries add column if not exists cta_url text;
 alter table public.guide_posts add column if not exists notion_url text;
 alter table public.guide_posts alter column raw_text set default '';
 create index if not exists business_posts_public_order_idx
@@ -164,6 +160,11 @@ create table if not exists public.about_entries (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.about_entries add column if not exists sponsor_kind text not null default 'sponsor';
+alter table public.about_entries add column if not exists benefits text;
+alter table public.about_entries add column if not exists usage_guide text;
+alter table public.about_entries add column if not exists cta_url text;
 
 create table if not exists public.map_spots (
   id uuid primary key default gen_random_uuid(),
@@ -260,8 +261,9 @@ alter table public.map_spots enable row level security;
 create policy "Users can read their own profile" on public.profiles
   for select using (auth.uid() = id or public.is_admin());
 
-create policy "Users can update their own profile" on public.profiles
-  for update using (auth.uid() = id) with check (auth.uid() = id);
+-- Members must not update their profile row directly: this policy let a member set their own role to 'admin'.
+-- Profile edits go through /api/profile, which saves only whitelisted fields with the server key.
+drop policy if exists "Users can update their own profile" on public.profiles;
 
 create policy "Admins can manage profiles" on public.profiles
   for all using (public.is_admin()) with check (public.is_admin());
