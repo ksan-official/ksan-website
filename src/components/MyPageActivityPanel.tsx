@@ -18,6 +18,7 @@ export type MyPageSection = "profile" | "business" | "events" | "guides" | "comm
 
 type Profile = {
   avatar_url: string | null;
+  nickname: string | null;
   full_name: string | null;
   school: string | null;
   major: string | null;
@@ -102,8 +103,13 @@ const titles: Record<MyPageSection, string> = {
   "pass-it-on": "중고거래 기록"
 };
 
+// A member's public name is the nickname, never the real name (docs/membership-policy.md).
+function nicknameOf(profile: Profile | null) {
+  return profile?.nickname?.trim() || null;
+}
+
 function displayName(profile: Profile | null) {
-  return profile?.full_name?.trim() || "회원";
+  return nicknameOf(profile) ?? "회원";
 }
 
 function authDisplayName(user: User) {
@@ -211,6 +217,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
       setProfile((current) => current ?? {
         avatar_url: null,
         admission_year: null,
+        // Until the profile loads, show the nickname sent at signup.
+        nickname: typeof user.user_metadata.nickname === "string" ? user.user_metadata.nickname : null,
         full_name: fallbackName,
         major: null,
         school: null
@@ -220,19 +228,20 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
       try {
         const profileResult = await supabase
           .from("profiles")
-          .select("full_name, school, major, admission_year, avatar_url")
+          .select("nickname, full_name, school, major, admission_year, avatar_url")
           .eq("id", user.id)
           .single();
         let profileRow = profileResult.data as Profile | null;
 
+        // An older database without the avatar_url or nickname column: load the columns it has.
         if (profileResult.error) {
           const legacyProfileResult = await supabase
             .from("profiles")
             .select("full_name, school, major, admission_year")
             .eq("id", user.id)
             .single();
-          const legacyProfileRow = legacyProfileResult.data as Omit<Profile, "avatar_url"> | null;
-          profileRow = legacyProfileRow ? { ...legacyProfileRow, avatar_url: null } : null;
+          const legacyProfileRow = legacyProfileResult.data as Omit<Profile, "avatar_url" | "nickname"> | null;
+          profileRow = legacyProfileRow ? { ...legacyProfileRow, avatar_url: null, nickname: null } : null;
         }
 
         if (!active || currentRequest !== requestId) return;
@@ -240,6 +249,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
         setProfile({
           avatar_url: profileRow?.avatar_url ?? null,
           admission_year: profileRow?.admission_year ?? null,
+          nickname: profileRow?.nickname ?? null,
           full_name: profileRow?.full_name ?? fallbackName,
           major: profileRow?.major ?? null,
           school: profileRow?.school ?? null
@@ -404,6 +414,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
     setProfile((current) => ({
       avatar_url: result.avatarUrl ?? previewUrl,
       admission_year: current?.admission_year ?? null,
+      nickname: current?.nickname ?? null,
       full_name: current?.full_name ?? null,
       major: current?.major ?? null,
       school: current?.school ?? null
@@ -425,7 +436,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
     };
 
     if (isLocalDesignMode) {
-      setProfile((current) => ({ avatar_url: current?.avatar_url ?? null, ...nextProfile }));
+      // In design mode the first field is labelled 닉네임, so it also stands for the nickname.
+      setProfile((current) => ({ avatar_url: current?.avatar_url ?? null, ...nextProfile, nickname: nextProfile.full_name }));
       setEditingProfile(false);
       setProfileStatus("");
       return;
@@ -448,6 +460,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
 
     setProfile((current) => ({
       avatar_url: current?.avatar_url ?? null,
+      nickname: current?.nickname ?? null,
       ...nextProfile
     }));
     setProfileStatus("프로필이 저장됐어요.");
@@ -489,7 +502,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
                     수정
                   </button>
                   <div className="mypage-profile-grid is-compact">
-                    <p><span>{isLocalDesignMode ? "닉네임" : "이름"}</span>{displayName(profile)}</p>
+                    <p><span>닉네임</span>{nicknameOf(profile) ?? "설정 전"}</p>
                     <p><span>학교</span>{profile?.school ?? "등록 전"}</p>
                     <p><span>전공</span>{profile?.major ?? "등록 전"}</p>
                     <p><span>입학연도</span>{profile?.admission_year ?? "등록 전"}</p>
