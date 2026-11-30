@@ -5,6 +5,7 @@ export const isLocalDesignMode = process.env.NEXT_PUBLIC_KSAN_DESIGN_MODE !== "f
 
 export const designProfile = {
   avatar_url: null,
+  nickname: "운하산책",
   full_name: "운하산책",
   school: "University of Amsterdam",
   major: "Communication Science",

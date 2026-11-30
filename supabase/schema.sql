@@ -13,6 +13,21 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+-- Nickname: the public name on posts, comments and the market (docs/membership-policy.md).
+-- 2-20 characters, no spaces at either end, no invisible or look-alike blank characters
+-- (they let someone copy another member's nickname), and unique ignoring upper/lower case.
+alter table public.profiles add column if not exists nickname text;
+alter table public.profiles drop constraint if exists profiles_nickname_format;
+alter table public.profiles add constraint profiles_nickname_format check (
+  nickname is null or (
+    char_length(nickname) between 2 and 20
+    and nickname = btrim(nickname)
+    and nickname is nfc normalized
+    and nickname !~ '[[:cntrl:]\u00a0\u00ad\u115f\u1160\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufeff\uffa0]'
+  )
+);
+create unique index if not exists profiles_nickname_unique on public.profiles (lower(nickname));
+
 create table if not exists public.allowed_email_domains (
   domain text primary key,
   enabled boolean not null default true
@@ -224,11 +239,13 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email, full_name, school, major, admission_year)
+  insert into public.profiles (id, email, full_name, nickname, school, major, admission_year)
   values (
     new.id,
     new.email,
     new.raw_user_meta_data ->> 'name',
+    -- The signup form sends the nickname; a bad or taken one makes the whole signup fail.
+    nullif(btrim(new.raw_user_meta_data ->> 'nickname'), ''),
     new.raw_user_meta_data ->> 'school',
     new.raw_user_meta_data ->> 'major',
     case

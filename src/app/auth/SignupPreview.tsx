@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { isLocalDesignMode } from "@/lib/design-preview";
+import { getNicknameProblem, normalizeNickname } from "@/lib/nickname";
+import { createBrowserSupabaseClient, hasSupabaseConfig } from "@/lib/supabase";
 import { Clock3 } from "lucide-react";
 import styles from "./auth.module.css";
 
@@ -13,21 +16,83 @@ const identities = {
 };
 type Identity = keyof typeof identities;
 
-type SignupStep = "signup" | "joined" | "verify" | "pending";
+type SignupStep = "signup" | "sent" | "joined" | "verify" | "pending";
 
-export function SignupPreview({ initialStep = "signup" }: { initialStep?: SignupStep }) {
+// Supabase's signup errors, in words for members.
+function signupErrorMessage(error: { code?: string; message: string }) {
+  // The database refused the new profile, and Supabase hides the exact reason behind this message.
+  // The form already checked the nickname's format, so the nickname is almost always taken.
+  if (error.message.includes("Database error saving new user")) return "이미 사용 중인 닉네임일 수 있어요. 다른 닉네임으로 다시 시도해주세요.";
+  if (error.code === "user_already_exists") return "이미 가입된 이메일이에요. 로그인해주세요.";
+  if (error.code === "signup_disabled") return "지금은 회원가입을 받지 않고 있어요.";
+  if (error.code === "weak_password") return "비밀번호는 8자 이상으로 입력해주세요.";
+  if (error.code === "email_address_invalid") return "이메일 주소를 다시 확인해주세요.";
+  if (error.code?.startsWith("over_")) return "요청이 많아요. 잠시 후 다시 시도해주세요.";
+  return `가입하지 못했어요. 잠시 후 다시 시도해주세요. (${error.message})`;
+}
+
+export function SignupPreview({ initialStep = "signup", initialNickname }: { initialStep?: SignupStep; initialNickname?: string }) {
+  const router = useRouter();
   const [step, setStep] = useState<SignupStep>(initialStep);
-  const [nickname, setNickname] = useState(initialStep === "signup" ? "" : "운하산책");
+  const [nickname, setNickname] = useState(initialNickname ?? (initialStep === "signup" ? "" : "운하산책"));
+  const [email, setEmail] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [identity, setIdentity] = useState<Identity>("student");
   const current = identities[identity];
+
+  // Real signup (design mode off): Supabase creates the account and emails a confirmation link.
+  async function signUp(form: HTMLFormElement) {
+    const formData = new FormData(form);
+    const nextNickname = normalizeNickname(String(formData.get("nickname") ?? ""));
+    const nextEmail = String(formData.get("email") ?? "").trim();
+    const problem = getNicknameProblem(nextNickname);
+    if (problem) {
+      setStatus(problem);
+      return;
+    }
+    if (!hasSupabaseConfig()) {
+      setStatus("계정 기능이 아직 준비 중입니다.");
+      return;
+    }
+
+    setSubmitting(true);
+    setStatus(null);
+    try {
+      const { error } = await createBrowserSupabaseClient().auth.signUp({
+        email: nextEmail,
+        password: String(formData.get("password") ?? ""),
+        options: {
+          // The nickname travels with the signup; the database trigger copies it into the new profile.
+          data: { nickname: nextNickname },
+          // The link in the email brings the member to /auth/confirm.
+          emailRedirectTo: `${window.location.origin}/auth/confirm`
+        }
+      });
+      if (error) {
+        setStatus(signupErrorMessage(error));
+        return;
+      }
+      setNickname(nextNickname);
+      setEmail(nextEmail);
+      setStep("sent");
+    } catch {
+      setStatus("가입 요청을 보내지 못했어요. 잠시 후 다시 시도해주세요.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   if (step === "signup") {
     return (
       <form className={styles.form} onSubmit={(event) => {
         event.preventDefault();
+        if (!isLocalDesignMode) {
+          void signUp(event.currentTarget);
+          return;
+        }
         const formData = new FormData(event.currentTarget);
         const value = String(formData.get("nickname") ?? "").trim();
-        if (!value && !isLocalDesignMode) return;
         setNickname(value || "운하산책");
         setStep("joined");
       }}>
@@ -36,8 +101,19 @@ export function SignupPreview({ initialStep = "signup" }: { initialStep?: Signup
         <p className={styles.fieldHint}>글, 댓글, 중고거래 등 모든 활동에 닉네임이 표시됩니다.</p>
         <label><span className={styles.srOnly}>가입 이메일</span><input name="email" placeholder="이메일" type="email" required autoComplete="email" /></label>
         <label><span className={styles.srOnly}>가입 비밀번호</span><input name="password" placeholder="비밀번호 (8자 이상)" type="password" required minLength={8} autoComplete="new-password" /></label>
-        <button className={styles.submit} formNoValidate={isLocalDesignMode} type="submit">가입하기</button>
+        <button className={styles.submit} disabled={submitting} formNoValidate={isLocalDesignMode} type="submit">{submitting ? "가입 중…" : "가입하기"}</button>
+        {status ? <p className={styles.status} role="status">{status}</p> : null}
       </form>
+    );
+  }
+
+  if (step === "sent") {
+    return (
+      <div className={styles.verification} role="status">
+        <h2>이메일을 확인해주세요</h2>
+        <p>{email}로 인증 메일을 보냈어요.<br />메일의 링크를 누르면 가입이 완료돼요.</p>
+        <p>메일이 오지 않으면 스팸함을 확인해주세요. 이미 가입한 이메일이라면 로그인해주세요.</p>
+      </div>
     );
   }
 
@@ -60,8 +136,18 @@ export function SignupPreview({ initialStep = "signup" }: { initialStep?: Signup
               </svg>
             </span>
           </div>
-          <button className={styles.submit} type="button" onClick={() => setStep("verify")}>인증하기</button>
-          <Link className={styles.textButton} href="/mypage">나중에 하기</Link>
+          {isLocalDesignMode ? (
+            <>
+              <button className={styles.submit} type="button" onClick={() => setStep("verify")}>인증하기</button>
+              <Link className={styles.textButton} href="/mypage">나중에 하기</Link>
+            </>
+          ) : (
+            <>
+              {/* Identity verification is not built yet, so real members go straight to My Page. */}
+              <button className={styles.submit} type="button" onClick={() => router.push("/mypage")}>마이페이지로 가기</button>
+              <p>신분 인증은 준비 중이에요. 열리면 마이페이지에서 안내해드릴게요.</p>
+            </>
+          )}
         </>
       ) : step === "verify" ? (
         <form className={styles.form} onSubmit={(event) => { event.preventDefault(); setStep("pending"); }}>
