@@ -4,6 +4,7 @@ import Link from "next/link";
 import { designProfile, designSavedGuides, isLocalDesignMode } from "@/lib/design-preview";
 import { businessJobs } from "@/lib/business";
 import { ksanEvents } from "@/lib/events";
+import { memberStatusLabel } from "@/lib/member-info";
 import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import type { ChangeEvent, FormEvent } from "react";
@@ -20,6 +21,8 @@ type Profile = {
   avatar_url: string | null;
   nickname: string | null;
   full_name: string | null;
+  birth_date: string | null;
+  member_status: string | null;
   school: string | null;
   major: string | null;
   admission_year: number | null;
@@ -112,14 +115,10 @@ function displayName(profile: Profile | null) {
   return nicknameOf(profile) ?? "회원";
 }
 
-function authDisplayName(user: User) {
-  const metadata = user.user_metadata as {
-    full_name?: unknown;
-    name?: unknown;
-  };
-  const metadataName = typeof metadata.full_name === "string" ? metadata.full_name : metadata.name;
-  if (typeof metadataName === "string" && metadataName.trim()) return metadataName.trim();
-  return user.email?.split("@")[0] ?? "";
+// 2001-04-12 → 2001년 4월 12일
+function birthDateText(value: string | null) {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[1]}년 ${Number(match[2])}월 ${Number(match[3])}일` : null;
 }
 
 function ProfileAvatar({ profile, large = false }: { profile: Profile | null; large?: boolean }) {
@@ -209,7 +208,6 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
 
     async function loadActivity(user: User) {
       const currentRequest = ++requestId;
-      const fallbackName = authDisplayName(user);
 
       setAuthState("signed-in");
       setUserId(user.id);
@@ -217,41 +215,36 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
       setProfile((current) => current ?? {
         avatar_url: null,
         admission_year: null,
+        birth_date: null,
         // Until the profile loads, show the nickname sent at signup.
         nickname: typeof user.user_metadata.nickname === "string" ? user.user_metadata.nickname : null,
-        full_name: fallbackName,
+        full_name: null,
         major: null,
+        member_status: null,
         school: null
       });
       setStatus("내역을 불러오는 중입니다.");
 
       try {
+        // "*" loads whichever profile columns this database has, so an older database
+        // without the newer columns (nickname, birth_date, ...) still shows the rest.
         const profileResult = await supabase
           .from("profiles")
-          .select("nickname, full_name, school, major, admission_year, avatar_url")
+          .select("*")
           .eq("id", user.id)
           .single();
-        let profileRow = profileResult.data as Profile | null;
-
-        // An older database without the avatar_url or nickname column: load the columns it has.
-        if (profileResult.error) {
-          const legacyProfileResult = await supabase
-            .from("profiles")
-            .select("full_name, school, major, admission_year")
-            .eq("id", user.id)
-            .single();
-          const legacyProfileRow = legacyProfileResult.data as Omit<Profile, "avatar_url" | "nickname"> | null;
-          profileRow = legacyProfileRow ? { ...legacyProfileRow, avatar_url: null, nickname: null } : null;
-        }
+        const profileRow = profileResult.data as Partial<Profile> | null;
 
         if (!active || currentRequest !== requestId) return;
 
         setProfile({
           avatar_url: profileRow?.avatar_url ?? null,
           admission_year: profileRow?.admission_year ?? null,
+          birth_date: profileRow?.birth_date ?? null,
           nickname: profileRow?.nickname ?? null,
-          full_name: profileRow?.full_name ?? fallbackName,
+          full_name: profileRow?.full_name ?? null,
           major: profileRow?.major ?? null,
+          member_status: profileRow?.member_status ?? null,
           school: profileRow?.school ?? null
         });
 
@@ -414,9 +407,11 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
     setProfile((current) => ({
       avatar_url: result.avatarUrl ?? previewUrl,
       admission_year: current?.admission_year ?? null,
+      birth_date: current?.birth_date ?? null,
       nickname: current?.nickname ?? null,
       full_name: current?.full_name ?? null,
       major: current?.major ?? null,
+      member_status: current?.member_status ?? null,
       school: current?.school ?? null
     }));
     setPhotoStatus("프로필 사진이 저장됐어요.");
@@ -436,8 +431,15 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
     };
 
     if (isLocalDesignMode) {
-      // In design mode the first field is labelled 닉네임, so it also stands for the nickname.
-      setProfile((current) => ({ avatar_url: current?.avatar_url ?? null, ...nextProfile, nickname: nextProfile.full_name }));
+      // In design mode the first field is labelled 닉네임, so it changes the nickname and keeps the sample real name.
+      setProfile((current) => ({
+        avatar_url: current?.avatar_url ?? null,
+        birth_date: current?.birth_date ?? null,
+        member_status: current?.member_status ?? null,
+        ...nextProfile,
+        full_name: current?.full_name ?? null,
+        nickname: nextProfile.full_name
+      }));
       setEditingProfile(false);
       setProfileStatus("");
       return;
@@ -460,6 +462,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
 
     setProfile((current) => ({
       avatar_url: current?.avatar_url ?? null,
+      birth_date: current?.birth_date ?? null,
+      member_status: current?.member_status ?? null,
       nickname: current?.nickname ?? null,
       ...nextProfile
     }));
@@ -474,6 +478,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
   const visibleApplications = businessApplications.filter((item) => matchesSearch(item.targetTitle, item.targetMeta));
   const visibleEvents = eventApplications.filter((item) => matchesSearch(item.targetTitle, item.targetMeta));
   const visibleGuides = savedGuides.filter((item) => matchesSearch(item.title, item.category));
+  // School details belong to students; older profiles that already have them still show them.
+  const showsSchool = profile?.member_status === "student" || Boolean(profile?.school || profile?.major || profile?.admission_year);
 
   return (
     <main className={styles.content} id="main">
@@ -503,9 +509,16 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
                   </button>
                   <div className="mypage-profile-grid is-compact">
                     <p><span>닉네임</span>{nicknameOf(profile) ?? "설정 전"}</p>
-                    <p><span>학교</span>{profile?.school ?? "등록 전"}</p>
-                    <p><span>전공</span>{profile?.major ?? "등록 전"}</p>
-                    <p><span>입학연도</span>{profile?.admission_year ?? "등록 전"}</p>
+                    <p><span>실명</span>{profile?.full_name ?? "등록 전"}</p>
+                    <p><span>생년월일</span>{birthDateText(profile?.birth_date ?? null) ?? "등록 전"}</p>
+                    <p><span>현재 상태</span>{memberStatusLabel(profile?.member_status) ?? "선택 전"}</p>
+                    {showsSchool ? (
+                      <>
+                        <p><span>학교</span>{profile?.school ?? "등록 전"}</p>
+                        <p><span>전공</span>{profile?.major ?? "등록 전"}</p>
+                        <p><span>입학연도</span>{profile?.admission_year ?? "등록 전"}</p>
+                      </>
+                    ) : null}
                   </div>
                 </div>
               ) : (
@@ -525,20 +538,20 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
                   {photoStatus ? <p className="mypage-photo-status">{photoStatus}</p> : null}
                   <form className="mypage-profile-form" onSubmit={handleProfileSubmit}>
                     <label>
-                      <span>{isLocalDesignMode ? "닉네임" : "이름"}</span>
-                      <input defaultValue={profile?.full_name ?? ""} name="fullName" placeholder="예: 김민지" />
+                      <span>{isLocalDesignMode ? "닉네임" : "실명"}</span>
+                      <input defaultValue={(isLocalDesignMode ? profile?.nickname : profile?.full_name) ?? ""} maxLength={isLocalDesignMode ? 20 : 50} name="fullName" placeholder="예: 김민지" />
                     </label>
                     <label>
                       <span>학교</span>
-                      <input defaultValue={profile?.school ?? ""} name="school" placeholder="University of Amsterdam" />
+                      <input defaultValue={profile?.school ?? ""} maxLength={100} name="school" placeholder="University of Amsterdam" />
                     </label>
                     <label>
                       <span>전공</span>
-                      <input defaultValue={profile?.major ?? ""} name="major" placeholder="Business Administration" />
+                      <input defaultValue={profile?.major ?? ""} maxLength={100} name="major" placeholder="Business Administration" />
                     </label>
                     <label>
                       <span>입학연도</span>
-                      <input defaultValue={profile?.admission_year ?? ""} inputMode="numeric" name="admissionYear" placeholder="2024" />
+                      <input defaultValue={profile?.admission_year ?? ""} inputMode="numeric" maxLength={4} name="admissionYear" pattern="[0-9]{4}" placeholder="2024" />
                     </label>
                     <div className="mypage-profile-actions">
                       <button className="mypage-profile-save" disabled={!email || savingProfile} type="submit">

@@ -28,6 +28,28 @@ alter table public.profiles add constraint profiles_nickname_format check (
 );
 create unique index if not exists profiles_nickname_unique on public.profiles (lower(nickname));
 
+-- Member info asked at signup (docs/membership-policy.md): real name, birth date and status from everyone,
+-- and school, major and admission year from students only. Only the member and admins can read profiles.
+-- Every column may stay empty, because members who joined before these fields existed have none.
+alter table public.profiles add column if not exists birth_date date;
+alter table public.profiles add column if not exists member_status text;
+alter table public.profiles drop constraint if exists profiles_member_status_check;
+alter table public.profiles add constraint profiles_member_status_check check (
+  member_status is null or member_status in ('student', 'graduate', 'employee', 'preparing')
+);
+alter table public.profiles drop constraint if exists profiles_birth_date_range;
+alter table public.profiles add constraint profiles_birth_date_range check (
+  birth_date is null or birth_date between date '1900-01-01' and current_date
+);
+-- Outer limits; the signup form checks them too (src/lib/member-info.ts).
+alter table public.profiles drop constraint if exists profiles_member_info_limits;
+alter table public.profiles add constraint profiles_member_info_limits check (
+  char_length(full_name) <= 50
+  and char_length(school) <= 100
+  and char_length(major) <= 100
+  and admission_year between 1950 and 2100
+);
+
 create table if not exists public.allowed_email_domains (
   domain text primary key,
   enabled boolean not null default true
@@ -238,20 +260,34 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  info jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  v_status text := nullif(btrim(info ->> 'member_status'), '');
+  v_birth_date date;
 begin
-  insert into public.profiles (id, email, full_name, nickname, school, major, admission_year)
+  -- A birth date that is not a real day (say 2000-02-31) is left empty instead of blocking the signup.
+  begin
+    v_birth_date := nullif(btrim(info ->> 'birth_date'), '')::date;
+  exception when others then
+    v_birth_date := null;
+  end;
+
+  insert into public.profiles (id, email, full_name, nickname, birth_date, member_status, school, major, admission_year)
   values (
     new.id,
     new.email,
-    new.raw_user_meta_data ->> 'name',
+    -- Older signups sent the real name as 'name'.
+    coalesce(nullif(btrim(info ->> 'full_name'), ''), nullif(btrim(info ->> 'name'), '')),
     -- The signup form sends the nickname; a bad or taken one makes the whole signup fail.
-    nullif(btrim(new.raw_user_meta_data ->> 'nickname'), ''),
-    new.raw_user_meta_data ->> 'school',
-    new.raw_user_meta_data ->> 'major',
+    nullif(btrim(info ->> 'nickname'), ''),
+    v_birth_date,
+    v_status,
+    -- School details are kept for students only (docs/membership-policy.md).
+    case when v_status = 'student' then nullif(btrim(info ->> 'school'), '') end,
+    case when v_status = 'student' then nullif(btrim(info ->> 'major'), '') end,
     case
-      when (new.raw_user_meta_data ->> 'admission_year') ~ '^[0-9]{4}$'
-        then (new.raw_user_meta_data ->> 'admission_year')::integer
-      else null
+      when v_status = 'student' and (info ->> 'admission_year') ~ '^[0-9]{4}$'
+        then (info ->> 'admission_year')::integer
     end
   );
   return new;

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isLocalDesignMode } from "@/lib/design-preview";
+import { getMemberInfoProblem, memberStatusOptions, readMemberInfo, signupMetadata, type MemberStatus } from "@/lib/member-info";
 import { getNicknameProblem, normalizeNickname } from "@/lib/nickname";
 import { createBrowserSupabaseClient, hasSupabaseConfig } from "@/lib/supabase";
 import { Clock3 } from "lucide-react";
@@ -36,6 +37,7 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
   const [step, setStep] = useState<SignupStep>(initialStep);
   const [nickname, setNickname] = useState(initialNickname ?? (initialStep === "signup" ? "" : "운하산책"));
   const [email, setEmail] = useState("");
+  const [memberStatus, setMemberStatus] = useState<MemberStatus | "">("");
   const [status, setStatus] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [identity, setIdentity] = useState<Identity>("student");
@@ -46,7 +48,8 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
     const formData = new FormData(form);
     const nextNickname = normalizeNickname(String(formData.get("nickname") ?? ""));
     const nextEmail = String(formData.get("email") ?? "").trim();
-    const problem = getNicknameProblem(nextNickname);
+    const memberInfo = readMemberInfo(formData);
+    const problem = getNicknameProblem(nextNickname) ?? getMemberInfoProblem(memberInfo);
     if (problem) {
       setStatus(problem);
       return;
@@ -63,8 +66,8 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
         email: nextEmail,
         password: String(formData.get("password") ?? ""),
         options: {
-          // The nickname travels with the signup; the database trigger copies it into the new profile.
-          data: { nickname: nextNickname },
+          // The nickname and member info travel with the signup; the database trigger copies them into the new profile.
+          data: { nickname: nextNickname, ...signupMetadata(memberInfo) },
           // The link in the email brings the member to /auth/confirm.
           emailRedirectTo: `${window.location.origin}/auth/confirm`
         }
@@ -101,6 +104,26 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
         <p className={styles.fieldHint}>글, 댓글, 중고거래 등 모든 활동에 닉네임이 표시됩니다.</p>
         <label><span className={styles.srOnly}>가입 이메일</span><input name="email" placeholder="이메일" type="email" required autoComplete="email" /></label>
         <label><span className={styles.srOnly}>가입 비밀번호</span><input name="password" placeholder="비밀번호 (8자 이상)" type="password" required minLength={8} autoComplete="new-password" /></label>
+        <fieldset className={styles.profile}>
+          <legend>회원 정보</legend>
+          <label><span className={styles.inputLabel}>실명</span><input name="fullName" placeholder="홍길동" required maxLength={50} autoComplete="name" /></label>
+          <label><span className={styles.inputLabel}>생년월일</span><input name="birthDate" type="date" required min="1900-01-01" autoComplete="bday" /></label>
+          <label>
+            <span className={styles.inputLabel}>현재 상태</span>
+            <select name="memberStatus" required value={memberStatus} onChange={(event) => setMemberStatus(event.target.value as MemberStatus)}>
+              <option value="" disabled>선택해주세요</option>
+              {memberStatusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+          {memberStatus === "student" ? (
+            <>
+              <label><span className={styles.inputLabel}>학교</span><input name="school" placeholder="University of Amsterdam" required maxLength={100} /></label>
+              <label><span className={styles.inputLabel}>전공</span><input name="major" placeholder="Communication Science" required maxLength={100} /></label>
+              <label><span className={styles.inputLabel}>입학연도</span><input name="admissionYear" placeholder="2024" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} /></label>
+            </>
+          ) : null}
+          <p className={styles.fieldHint}>실명과 생년월일은 관리자만 볼 수 있어요. 다른 회원에게는 닉네임만 보여요.</p>
+        </fieldset>
         <button className={styles.submit} disabled={submitting} formNoValidate={isLocalDesignMode} type="submit">{submitting ? "가입 중…" : "가입하기"}</button>
         {status ? <p className={styles.status} role="status">{status}</p> : null}
       </form>
