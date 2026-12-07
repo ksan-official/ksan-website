@@ -50,6 +50,16 @@ alter table public.profiles add constraint profiles_member_info_limits check (
   and admission_year between 1950 and 2100
 );
 
+-- Identity verification (docs/membership-policy.md): 'unverified' until a member asks, 'pending' while an admin
+-- checks their document, 'verified' after a school email code or an approved document.
+-- Members cannot change it themselves: profiles has no update policy for members, and /api/profile saves only
+-- the fields it lists. Only admins and the server (with its secret key) set it.
+alter table public.profiles add column if not exists verification_status text not null default 'unverified';
+alter table public.profiles drop constraint if exists profiles_verification_status_check;
+alter table public.profiles add constraint profiles_verification_status_check check (
+  verification_status in ('unverified', 'pending', 'verified')
+);
+
 create table if not exists public.allowed_email_domains (
   domain text primary key,
   enabled boolean not null default true
