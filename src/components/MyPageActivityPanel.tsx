@@ -5,6 +5,7 @@ import { designProfile, designSavedGuides, isLocalDesignMode } from "@/lib/desig
 import { businessJobs } from "@/lib/business";
 import { ksanEvents } from "@/lib/events";
 import { memberStatusLabel } from "@/lib/member-info";
+import { verificationLabel, verificationStatusOf, type VerificationStatus } from "@/lib/verification";
 import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import type { ChangeEvent, FormEvent } from "react";
@@ -13,6 +14,7 @@ import { ArrowUpRight, Bookmark, Briefcase, CalendarCheck, Camera, MapPin, Penci
 import { useMyPageSearch } from "@/components/MyPageWorkspace";
 import styles from "@/components/MyPageWorkspace.module.css";
 import { LocalActivityBoard } from "@/components/LocalActivityBoard";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { createBrowserSupabaseClient, getBrowserSupabaseSession, hasSupabaseConfig } from "@/lib/supabase";
 
 export type MyPageSection = "profile" | "business" | "events" | "guides" | "community" | "pass-it-on";
@@ -26,6 +28,8 @@ type Profile = {
   school: string | null;
   major: string | null;
   admission_year: number | null;
+  // null until the profile has loaded, so a verified member never sees 미인증 flash by.
+  verification_status: VerificationStatus | null;
 };
 
 type SavedGuide = {
@@ -221,7 +225,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
         full_name: null,
         major: null,
         member_status: null,
-        school: null
+        school: null,
+        verification_status: null
       });
       setStatus("내역을 불러오는 중입니다.");
 
@@ -245,7 +250,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
           full_name: profileRow?.full_name ?? null,
           major: profileRow?.major ?? null,
           member_status: profileRow?.member_status ?? null,
-          school: profileRow?.school ?? null
+          school: profileRow?.school ?? null,
+          verification_status: verificationStatusOf(profileRow?.verification_status)
         });
 
         const [savedGuidesResult, savedBusinessItemsResult, legacySavedBusinessResult, applicationsResult] = await Promise.all([
@@ -412,7 +418,8 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
       full_name: current?.full_name ?? null,
       major: current?.major ?? null,
       member_status: current?.member_status ?? null,
-      school: current?.school ?? null
+      school: current?.school ?? null,
+      verification_status: current?.verification_status ?? null
     }));
     setPhotoStatus("프로필 사진이 저장됐어요.");
   }
@@ -436,6 +443,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
         avatar_url: current?.avatar_url ?? null,
         birth_date: current?.birth_date ?? null,
         member_status: current?.member_status ?? null,
+        verification_status: current?.verification_status ?? null,
         ...nextProfile,
         full_name: current?.full_name ?? null,
         nickname: nextProfile.full_name
@@ -465,6 +473,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
       birth_date: current?.birth_date ?? null,
       member_status: current?.member_status ?? null,
       nickname: current?.nickname ?? null,
+      verification_status: current?.verification_status ?? null,
       ...nextProfile
     }));
     setProfileStatus("프로필이 저장됐어요.");
@@ -489,9 +498,10 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
           {section === "profile" ? (
             <div className="mypage-detail-block">
 
-              {isLocalDesignMode ? <div className="mypage-profile-actions">
-                <span className="badge pending">미인증</span>
-                <Link className="mypage-edit-button" href="/auth/verify">신분 인증하기</Link>
+              {/* Members who are not verified yet can start verification here (docs/membership-policy.md). */}
+              {profile?.verification_status && profile.verification_status !== "verified" ? <div className="mypage-profile-actions">
+                <span className="badge pending">{verificationLabel(profile.verification_status)}</span>
+                {profile.verification_status === "unverified" ? <Link className="mypage-edit-button" href="/auth/verify">인증하러 가기</Link> : null}
               </div> : null}
               {!editingProfile ? (
                 <div className="mypage-profile-card">
@@ -499,7 +509,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
                     <ProfileAvatar profile={profile} large />
                     <div>
                       <span>현재 프로필</span>
-                      <h3>{displayName(profile)}님</h3>
+                      <h3>{displayName(profile)}님{profile?.verification_status === "verified" ? <VerifiedBadge className={styles.verifiedBadge} size={18} /> : null}</h3>
                       <p>{email ?? "로그인 후 프로필을 저장할 수 있어요"}</p>
                     </div>
                   </div>

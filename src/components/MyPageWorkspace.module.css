@@ -129,3 +129,4 @@
 
 .jobCard:hover, .applicationCard:hover { border-color: #cdd0d4; }
 .jobCard, .applicationCard { color: inherit; }
+.verifiedBadge { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--brand-dutch-orange, #f36c21); }

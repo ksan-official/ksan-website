@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
+import { isLocalDesignMode } from "@/lib/design-preview";
 import { SignupPreview } from "../SignupPreview";
+import { VerificationStatusPanel } from "./VerificationStatusPanel";
 import styles from "../auth.module.css";
 
 export default function VerificationPage() {
@@ -12,7 +14,8 @@ export default function VerificationPage() {
           <Image src="/images/ksan-logo-black.png" alt="KSAN" width={1809} height={584} priority />
         </Link>
         <h1 className={styles.title} id="verification-title">신분 인증</h1>
-        <SignupPreview initialStep="verify" />
+        {/* Design mode shows the prototype for every status; real members see their own status. */}
+        {isLocalDesignMode ? <SignupPreview initialStep="verify" /> : <VerificationStatusPanel />}
         <Link className={styles.switchMode} href="/mypage/profile">프로필로 돌아가기</Link>
       </section>
     </main>

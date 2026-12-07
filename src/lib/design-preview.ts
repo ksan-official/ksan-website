@@ -11,7 +11,8 @@ export const designProfile = {
   member_status: "student",
   school: "University of Amsterdam",
   major: "Communication Science",
-  admission_year: 2026
+  admission_year: 2026,
+  verification_status: "unverified" as const
 };
 
 export const designSavedGuides = [
