@@ -11,8 +11,9 @@ import { createBrowserSupabaseClient, hasSupabaseConfig } from "@/lib/supabase";
 import { verificationMethods } from "@/lib/verification";
 import { Clock3 } from "lucide-react";
 import styles from "./auth.module.css";
+import { SchoolEmailForm } from "./verify/SchoolEmailForm";
 
-type SignupStep = "signup" | "sent" | "joined" | "verify" | "pending";
+type SignupStep = "signup" | "sent" | "joined" | "verify" | "pending" | "verified";
 
 // Supabase's signup errors, in words for members.
 function signupErrorMessage(error: { code?: string; message: string }) {
@@ -140,7 +141,11 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
     <div className={styles.verification}>
       {step !== "joined" && <div className={styles.memberPreview}>
         <strong>{nickname}</strong>
-        <span className={styles.memberBadge}>{step === "pending" ? <Clock3 size={14} aria-hidden /> : null}{step === "pending" ? "확인 대기" : "미인증"}</span>
+        {step === "verified" ? (
+          <VerifiedBadge className={styles.verifiedBadge} />
+        ) : (
+          <span className={styles.memberBadge}>{step === "pending" ? <Clock3 size={14} aria-hidden /> : null}{step === "pending" ? "확인 대기" : "미인증"}</span>
+        )}
       </div>}
       {step === "joined" ? (
         <>
@@ -155,7 +160,7 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
           <Link className={styles.textButton} href="/mypage">나중에 하기</Link>
         </>
       ) : step === "verify" ? (
-        <form className={styles.form} onSubmit={(event) => { event.preventDefault(); setStep("pending"); }}>
+        <div className={styles.form}>
           <fieldset className={styles.identityChoices}>
             <legend>어떤 신분으로 인증할까요?</legend>
             <div>{memberStatusOptions.map((option) => (
@@ -164,16 +169,23 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
           </fieldset>
           <p className={styles.method}>{current.method}</p>
           {identity === "student" ? (
-            <label><span className={styles.inputLabel}>학교 이메일</span><input name="schoolEmail" type="email" placeholder="학교에서 발급한 이메일" required autoComplete="off" /></label>
+            <SchoolEmailForm demo onVerified={() => setStep("verified")} />
           ) : (
-            <label className={styles.documentUpload} key={identity}><span className={styles.inputLabel}>{current.document}</span><input name="document" type="file" accept=".pdf,.jpg,.jpeg,.png" required /><span className={styles.fieldHint}>PDF, JPG, PNG</span></label>
+            <form className={styles.form} onSubmit={(event) => { event.preventDefault(); setStep("pending"); }}>
+              <label className={styles.documentUpload} key={identity}><span className={styles.inputLabel}>{current.document}</span><input name="document" type="file" accept=".pdf,.jpg,.jpeg,.png" required /><span className={styles.fieldHint}>PDF, JPG, PNG</span></label>
+              <button className={styles.submit} formNoValidate={isLocalDesignMode} type="submit">인증 요청하기</button>
+            </form>
           )}
-          <button className={styles.submit} formNoValidate={isLocalDesignMode} type="submit">{identity === "student" ? "인증 코드 받기" : "인증 요청하기"}</button>
-        </form>
+        </div>
+      ) : step === "verified" ? (
+        <div className={styles.result} role="status">
+          <h2>인증이 끝났어요</h2>
+          <p>닉네임 옆에 Verified 배지가 표시돼요.</p>
+        </div>
       ) : (
         <div className={styles.result} role="status">
-          <h2>{identity === "student" ? "학교 이메일 확인 대기" : "관리자 확인 대기"}</h2>
-          <p>{identity === "student" ? "학교 이메일로 받은 인증 코드를 입력하면 Verified 배지가 표시돼요." : `${current.document}를 관리자가 확인한 뒤 Verified 배지가 표시돼요.`}</p>
+          <h2>관리자 확인 대기</h2>
+          <p>{current.document}를 관리자가 확인한 뒤 Verified 배지가 표시돼요.</p>
           <button className={styles.textButton} type="button" onClick={() => setStep("verify")}>인증 정보 다시 입력하기</button>
         </div>
       )}

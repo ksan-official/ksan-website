@@ -6,6 +6,7 @@ import { Clock3 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { createBrowserSupabaseClient, getBrowserSupabaseSession, hasSupabaseConfig } from "@/lib/supabase";
 import { verificationLabel, verificationMethodOf, verificationStatusOf, type VerificationStatus } from "@/lib/verification";
+import { SchoolEmailForm } from "./SchoolEmailForm";
 import styles from "../auth.module.css";
 
 type Panel =
@@ -14,7 +15,8 @@ type Panel =
   | { kind: "ready"; nickname: string; memberStatus: string | null; verification: VerificationStatus };
 
 // With design mode off: the member's own verification status and how their status verifies (docs/membership-policy.md).
-// The school email code and the document upload come in the next steps; until then this page explains them.
+// Students verify here with a code sent to their school email. The document upload for the other statuses comes next;
+// until then this page explains it.
 export function VerificationStatusPanel() {
   const router = useRouter();
   const [panel, setPanel] = useState<Panel>({ kind: "checking" });
@@ -87,7 +89,11 @@ export function VerificationStatusPanel() {
         <>
           <h2>{method.method}</h2>
           <p>{method.description}</p>
-          <p>이 인증은 곧 열려요. 열리면 이 화면에서 바로 진행할 수 있어요.</p>
+          {panel.memberStatus === "student" ? (
+            <SchoolEmailForm onVerified={() => setPanel((current) => (current.kind === "ready" ? { ...current, verification: "verified" } : current))} />
+          ) : (
+            <p>이 인증은 곧 열려요. 열리면 이 화면에서 바로 진행할 수 있어요.</p>
+          )}
         </>
       ) : (
         <>

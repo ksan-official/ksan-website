@@ -487,3 +487,129 @@ create policy "Published map spots are public" on public.map_spots
 
 create policy "Admins manage map spots" on public.map_spots
   for all using (public.is_admin()) with check (public.is_admin());
+
+-- School email verification for students (docs/membership-policy.md).
+-- The server emails a 6-digit code to the student's school address and keeps only a hash of it.
+-- A code lasts 10 minutes and allows 5 tries. A member can ask for one code a minute and 5 a day,
+-- and an address gets at most 5 a day. One school email verifies only one account.
+-- Members never read or write this table themselves: the server does, with its secret key. Admins can read it.
+create table if not exists public.school_email_verifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  email text not null check (email = lower(email) and char_length(email) <= 254),
+  code_hash text not null,
+  attempts integer not null default 0,
+  expires_at timestamptz not null,
+  verified_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists school_email_verifications_user_idx
+  on public.school_email_verifications (user_id, created_at desc);
+create unique index if not exists school_email_verifications_verified_email
+  on public.school_email_verifications (email) where verified_at is not null;
+alter table public.school_email_verifications enable row level security;
+drop policy if exists "Admins can read school email verifications" on public.school_email_verifications;
+create policy "Admins can read school email verifications" on public.school_email_verifications
+  for select using (public.is_admin());
+
+-- Stores a new code request in one step, so many requests at once cannot get past the limits:
+-- one code a minute and 5 a day for each member, 5 a day for each address, and an address that
+-- already verified an account cannot be used again. Only the newest request can be checked.
+-- Answers 'created', 'email_taken', 'wait' (asked less than a minute ago), or 'daily_limit'.
+create or replace function public.start_school_email_code(p_id uuid, p_user_id uuid, p_email text, p_code_hash text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_last timestamptz;
+  v_mine integer;
+  v_to_address integer;
+begin
+  -- Requests for the same member, or for the same address, wait here for each other.
+  perform pg_advisory_xact_lock(1, hashtext(p_user_id::text));
+  perform pg_advisory_xact_lock(2, hashtext(p_email));
+
+  if exists (select 1 from public.school_email_verifications where email = p_email and verified_at is not null) then
+    return 'email_taken';
+  end if;
+
+  select max(created_at), count(*) into v_last, v_mine
+    from public.school_email_verifications
+   where user_id = p_user_id and created_at > now() - interval '1 day';
+  if v_last > now() - interval '60 seconds' then
+    return 'wait';
+  end if;
+
+  select count(*) into v_to_address
+    from public.school_email_verifications
+   where email = p_email and created_at > now() - interval '1 day';
+  if v_mine >= 5 or v_to_address >= 5 then
+    return 'daily_limit';
+  end if;
+
+  -- Requests that never finished are not needed after two days.
+  delete from public.school_email_verifications
+   where verified_at is null and created_at < now() - interval '2 days';
+
+  insert into public.school_email_verifications (id, user_id, email, code_hash, expires_at)
+  values (p_id, p_user_id, p_email, p_code_hash, now() + interval '10 minutes');
+  return 'created';
+end;
+$$;
+
+-- Checks a code against the member's latest request in one step, so many tries at once cannot get past the limit.
+-- On a match it marks the member verified. Answers 'verified', 'wrong', 'email_taken', or 'expired'
+-- (no code to check: none asked, older than 10 minutes, replaced by a newer one, or 5 tries used).
+create or replace function public.check_school_email_code(p_user_id uuid, p_code text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_hash text;
+begin
+  update public.school_email_verifications
+     set attempts = attempts + 1
+   where id = (
+           select id
+             from public.school_email_verifications
+            where user_id = p_user_id
+              and verified_at is null
+            order by created_at desc
+            limit 1
+         )
+     and attempts < 5
+     and expires_at > now()
+  returning id, code_hash into v_id, v_hash;
+
+  if v_id is null then
+    return 'expired';
+  end if;
+
+  -- The server stored sha256 of '<request id>:<code>' (src/app/api/verification/school-email/route.ts).
+  if v_hash <> encode(sha256(convert_to(v_id::text || ':' || coalesce(p_code, ''), 'UTF8')), 'hex') then
+    return 'wrong';
+  end if;
+
+  begin
+    update public.school_email_verifications set verified_at = now() where id = v_id;
+  exception when unique_violation then
+    return 'email_taken';
+  end;
+
+  update public.profiles
+     set verification_status = 'verified', updated_at = now()
+   where id = p_user_id;
+  return 'verified';
+end;
+$$;
+
+-- Only the server may call these: they trust the member id they are given.
+revoke all on function public.start_school_email_code(uuid, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.start_school_email_code(uuid, uuid, text, text) to service_role;
+revoke all on function public.check_school_email_code(uuid, text) from public, anon, authenticated;
+grant execute on function public.check_school_email_code(uuid, text) to service_role;
