@@ -14,6 +14,7 @@ const adminLinks = [
   { href: "/admin/events", label: "행사" },
   { href: "/admin/map-spots", label: "지도" },
   { href: "/admin/members", label: "회원" },
+  { href: "/admin/verifications", label: "인증" },
   { href: "/admin/about/new", label: "소개" },
   { href: "/admin/about/new?type=sponsor", label: "후원사" }
 ];

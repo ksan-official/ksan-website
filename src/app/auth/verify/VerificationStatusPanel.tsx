@@ -6,17 +6,17 @@ import { Clock3 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { createBrowserSupabaseClient, getBrowserSupabaseSession, hasSupabaseConfig } from "@/lib/supabase";
 import { verificationLabel, verificationMethodOf, verificationStatusOf, type VerificationStatus } from "@/lib/verification";
+import { DocumentUploadForm } from "./DocumentUploadForm";
 import { SchoolEmailForm } from "./SchoolEmailForm";
 import styles from "../auth.module.css";
 
 type Panel =
   | { kind: "checking" }
   | { kind: "failed" }
-  | { kind: "ready"; nickname: string; memberStatus: string | null; verification: VerificationStatus };
+  | { kind: "ready"; nickname: string; memberStatus: string | null; verification: VerificationStatus; rejectedReason: string | null };
 
 // With design mode off: the member's own verification status and how their status verifies (docs/membership-policy.md).
-// Students verify here with a code sent to their school email. The document upload for the other statuses comes next;
-// until then this page explains it.
+// Students verify here with a code sent to their school email; the other statuses upload a document an admin checks.
 export function VerificationStatusPanel() {
   const router = useRouter();
   const [panel, setPanel] = useState<Panel>({ kind: "checking" });
@@ -45,11 +45,29 @@ export function VerificationStatusPanel() {
         return;
       }
       const row = profile as { nickname?: string | null; member_status?: string | null; verification_status?: string | null };
+      const verification = verificationStatusOf(row.verification_status);
+
+      // A rejected document request leaves the member a reason. Older databases without the table just show none.
+      let rejectedReason: string | null = null;
+      if (verification === "unverified") {
+        const { data } = await createBrowserSupabaseClient()
+          .from("verification_documents")
+          .select("status,reject_reason")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (cancelled) return;
+        const last = data as { status?: string; reject_reason?: string | null } | null;
+        if (last?.status === "rejected") rejectedReason = last.reject_reason || "사유가 적혀 있지 않아요.";
+      }
+
       setPanel({
         kind: "ready",
         nickname: row.nickname?.trim() || "회원",
         memberStatus: row.member_status ?? null,
-        verification: verificationStatusOf(row.verification_status)
+        verification,
+        rejectedReason
       });
     }
 
@@ -92,7 +110,13 @@ export function VerificationStatusPanel() {
           {panel.memberStatus === "student" ? (
             <SchoolEmailForm onVerified={() => setPanel((current) => (current.kind === "ready" ? { ...current, verification: "verified" } : current))} />
           ) : (
-            <p>이 인증은 곧 열려요. 열리면 이 화면에서 바로 진행할 수 있어요.</p>
+            <>
+              {panel.rejectedReason ? <p role="status">지난 서류는 반려됐어요. 사유: {panel.rejectedReason}<br />서류를 다시 올려주세요.</p> : null}
+              <DocumentUploadForm
+                documentLabel={method.document ?? "인증 서류"}
+                onSubmitted={() => setPanel((current) => (current.kind === "ready" ? { ...current, verification: "pending", rejectedReason: null } : current))}
+              />
+            </>
           )}
         </>
       ) : (

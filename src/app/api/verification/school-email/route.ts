@@ -2,7 +2,8 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { canSendEmail, sendEmail } from "@/lib/email";
 import { normalizeSchoolEmail, schoolDomainCandidates, schoolEmailCodeMinutes, schoolEmailCodeTries } from "@/lib/school-email";
-import { createServerSupabaseClient, createServiceSupabaseClient } from "@/lib/supabase";
+import { requestUser } from "@/lib/request-user";
+import { createServiceSupabaseClient } from "@/lib/supabase";
 
 // School email verification for students (docs/membership-policy.md).
 // POST emails a 6-digit code to the student's school address; PUT checks the code they typed.
@@ -11,13 +12,6 @@ import { createServerSupabaseClient, createServiceSupabaseClient } from "@/lib/s
 
 function reply(body: Record<string, unknown>, status = 200) {
   return NextResponse.json(body, { status });
-}
-
-async function requestUser(request: Request) {
-  const accessToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!accessToken) return null;
-  const { data, error } = await createServerSupabaseClient(accessToken).auth.getUser(accessToken);
-  return error ? null : data.user;
 }
 
 async function readBody(request: Request) {
