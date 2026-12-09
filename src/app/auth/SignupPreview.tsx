@@ -11,6 +11,7 @@ import { createBrowserSupabaseClient, hasSupabaseConfig } from "@/lib/supabase";
 import { verificationMethods } from "@/lib/verification";
 import { Clock3 } from "lucide-react";
 import styles from "./auth.module.css";
+import { DocumentUploadForm } from "./verify/DocumentUploadForm";
 import { SchoolEmailForm } from "./verify/SchoolEmailForm";
 
 type SignupStep = "signup" | "sent" | "joined" | "verify" | "pending" | "verified";
@@ -171,10 +172,7 @@ export function SignupPreview({ initialStep = "signup", initialNickname }: { ini
           {identity === "student" ? (
             <SchoolEmailForm demo onVerified={() => setStep("verified")} />
           ) : (
-            <form className={styles.form} onSubmit={(event) => { event.preventDefault(); setStep("pending"); }}>
-              <label className={styles.documentUpload} key={identity}><span className={styles.inputLabel}>{current.document}</span><input name="document" type="file" accept=".pdf,.jpg,.jpeg,.png" required /><span className={styles.fieldHint}>PDF, JPG, PNG</span></label>
-              <button className={styles.submit} formNoValidate={isLocalDesignMode} type="submit">인증 요청하기</button>
-            </form>
+            <DocumentUploadForm demo key={identity} documentLabel={current.document ?? "인증 서류"} onSubmitted={() => setStep("pending")} />
           )}
         </div>
       ) : step === "verified" ? (

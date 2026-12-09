@@ -613,3 +613,131 @@ revoke all on function public.start_school_email_code(uuid, uuid, text, text) fr
 grant execute on function public.start_school_email_code(uuid, uuid, text, text) to service_role;
 revoke all on function public.check_school_email_code(uuid, text) from public, anon, authenticated;
 grant execute on function public.check_school_email_code(uuid, text) to service_role;
+
+-- Document verification for graduates, employees and members preparing to study or work here
+-- (docs/membership-policy.md). The member uploads one document (PDF, JPG or PNG, 4 MB at most); an admin
+-- compares it with the member's real name and birth date, then approves it or rejects it with a reason.
+-- The file sits in a private bucket that only the server opens with its secret key: no storage policies
+-- are made for it. Admins see a file through a link that lasts one minute. Once an admin decides, the
+-- server deletes the file and keeps only the decision.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('verification-documents', 'verification-documents', false, 4194304, array['application/pdf', 'image/jpeg', 'image/png'])
+on conflict (id) do update
+  set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+create table if not exists public.verification_documents (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  -- The member's status when they asked, which decides the document they were asked for.
+  member_status text not null check (member_status in ('graduate', 'employee', 'preparing')),
+  -- The file in the verification-documents bucket; emptied once the file is deleted.
+  file_path text,
+  file_type text not null check (file_type in ('application/pdf', 'image/jpeg', 'image/png')),
+  file_size integer not null check (file_size between 1 and 4194304),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  -- Shown to the member, so they know what to send next time.
+  reject_reason text check (char_length(reject_reason) <= 300),
+  reviewed_by uuid references public.profiles(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+-- One request waits at a time for each member.
+create unique index if not exists verification_documents_one_pending
+  on public.verification_documents (user_id) where status = 'pending';
+create index if not exists verification_documents_status_idx
+  on public.verification_documents (status, created_at);
+alter table public.verification_documents enable row level security;
+-- Members read their own requests (to see a reject reason); admins read all. Only the server writes.
+drop policy if exists "Members can read their own document requests" on public.verification_documents;
+create policy "Members can read their own document requests" on public.verification_documents
+  for select using (auth.uid() = user_id or public.is_admin());
+
+-- Records an uploaded document and marks the member 'pending', in one step.
+-- Answers 'submitted', 'verified' (nothing to do), 'pending' (a request is already waiting),
+-- or 'not_allowed' (students verify by school email; members without a status cannot send documents yet).
+create or replace function public.submit_verification_document(
+  p_id uuid, p_user_id uuid, p_file_path text, p_file_type text, p_file_size integer
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_member_status text;
+  v_verification text;
+begin
+  -- Locking the member's row makes two uploads at once wait for each other.
+  select member_status, verification_status into v_member_status, v_verification
+    from public.profiles
+   where id = p_user_id
+     for update;
+
+  if v_verification = 'verified' then
+    return 'verified';
+  end if;
+  if v_verification = 'pending' then
+    return 'pending';
+  end if;
+  if v_member_status is null or v_member_status not in ('graduate', 'employee', 'preparing') then
+    return 'not_allowed';
+  end if;
+
+  insert into public.verification_documents (id, user_id, member_status, file_path, file_type, file_size)
+  values (p_id, p_user_id, v_member_status, p_file_path, p_file_type, p_file_size);
+  update public.profiles
+     set verification_status = 'pending', updated_at = now()
+   where id = p_user_id;
+  return 'submitted';
+end;
+$$;
+
+-- An admin's decision on a waiting request, in one step. Approving marks the member verified;
+-- rejecting puts them back to unverified with a reason. Answers 'approved', 'rejected',
+-- 'not_pending' (already decided or gone), 'not_admin', or 'reason_required'.
+create or replace function public.review_verification_document(
+  p_id uuid, p_admin_id uuid, p_approve boolean, p_reason text
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_approve boolean := coalesce(p_approve, false);
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_user_id uuid;
+begin
+  if not exists (select 1 from public.profiles where id = p_admin_id and role = 'admin') then
+    return 'not_admin';
+  end if;
+  if not v_approve and v_reason is null then
+    return 'reason_required';
+  end if;
+
+  update public.verification_documents
+     set status = case when v_approve then 'approved' else 'rejected' end,
+         reject_reason = case when v_approve then null else v_reason end,
+         reviewed_by = p_admin_id,
+         reviewed_at = now()
+   where id = p_id
+     and status = 'pending'
+  returning user_id into v_user_id;
+
+  if v_user_id is null then
+    return 'not_pending';
+  end if;
+
+  update public.profiles
+     set verification_status = case when v_approve then 'verified' else 'unverified' end,
+         updated_at = now()
+   where id = v_user_id;
+  return case when v_approve then 'approved' else 'rejected' end;
+end;
+$$;
+
+-- Only the server may call these: they trust the member and admin ids they are given.
+revoke all on function public.submit_verification_document(uuid, uuid, text, text, integer) from public, anon, authenticated;
+grant execute on function public.submit_verification_document(uuid, uuid, text, text, integer) to service_role;
+revoke all on function public.review_verification_document(uuid, uuid, boolean, text) from public, anon, authenticated;
+grant execute on function public.review_verification_document(uuid, uuid, boolean, text) to service_role;
