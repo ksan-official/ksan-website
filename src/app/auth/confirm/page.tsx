@@ -4,21 +4,12 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { createBrowserSupabaseClient, getBrowserSupabaseSession, hasSupabaseConfig } from "@/lib/supabase";
+import { readLinkError } from "../link-error";
 import { SignupPreview } from "../SignupPreview";
 import styles from "../auth.module.css";
 
-// The link in the signup email lands here, and Supabase adds the outcome to the address.
-// When the link works, the browser's Supabase client reads it and saves a login session.
-// When it doesn't, the address carries an error such as error_code=otp_expired (too old or already used).
+// The link in the signup email lands here; ../link-error.ts explains how the address carries the outcome.
 type Outcome = { kind: "checking" } | { kind: "joined"; nickname: string } | { kind: "failed"; expired: boolean };
-
-function readLinkError() {
-  const fromHash = new URLSearchParams(window.location.hash.slice(1));
-  const fromQuery = new URLSearchParams(window.location.search);
-  const code = fromHash.get("error_code") ?? fromQuery.get("error_code");
-  if (!code && !fromHash.get("error") && !fromQuery.get("error")) return null;
-  return { expired: code === "otp_expired" };
-}
 
 export default function ConfirmEmailPage() {
   const [outcome, setOutcome] = useState<Outcome>({ kind: "checking" });

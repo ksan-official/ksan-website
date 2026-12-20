@@ -7,6 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import styles from "./auth.module.css";
 import { SignupPreview } from "./SignupPreview";
+import { sendPasswordResetEmail } from "@/lib/password-reset";
 import { createBrowserSupabaseClient, getBrowserSupabaseSession, hasSupabaseConfig } from "@/lib/supabase";
 
 type AuthMode = "signin" | "signup" | "recover" | "sent" | "reset" | "complete";
@@ -27,20 +28,27 @@ export default function AuthPage() {
       return;
     }
     if (mode === "recover") {
+      if (isLocalDesignMode) {
+        changeMode("sent");
+        return;
+      }
+      if (!configured) {
+        setStatus("계정 기능이 아직 준비 중입니다.");
+        return;
+      }
+      const email = String(new FormData(event.currentTarget).get("email") ?? "").trim();
+      setSubmitting(true);
+      const problem = await sendPasswordResetEmail(email);
+      setSubmitting(false);
+      if (problem) {
+        setStatus(problem);
+        return;
+      }
       changeMode("sent");
       return;
     }
     if (mode === "reset") {
-      if (isLocalDesignMode) {
-        changeMode("complete");
-        return;
-      }
-      const resetData = new FormData(event.currentTarget);
-      if (resetData.get("password") !== resetData.get("confirmPassword")) {
-        setStatus("비밀번호가 일치하지 않습니다. 다시 확인해주세요.");
-        (event.currentTarget.elements.namedItem("confirmPassword") as HTMLInputElement)?.focus();
-        return;
-      }
+      // Design prototype only. The real reset happens on /auth/reset, which the email link opens.
       changeMode("complete");
       return;
     }
@@ -97,14 +105,18 @@ export default function AuthPage() {
         <h1 className={mode === "signin" ? styles.srOnly : styles.title} id="auth-title">
           {mode === "signin" ? "KSAN 로그인" : mode === "signup" ? "회원가입" : mode === "recover" ? "비밀번호 찾기" : mode === "sent" ? "이메일을 확인해주세요" : mode === "reset" ? "비밀번호 재설정" : "비밀번호 변경 완료"}
         </h1>
-        {mode === "recover" ? <p className={styles.description}>가입한 이메일로 재설정 링크를 안내해드릴게요.</p> : null}
+        {mode === "recover" ? <p className={styles.description}>아이디는 가입할 때 쓴 이메일 주소예요.<br />그 이메일로 비밀번호 재설정 링크를 보내드릴게요.</p> : null}
         {mode === "reset" ? <p className={styles.description}>새로운 비밀번호를 8자 이상으로 입력해주세요.</p> : null}
         {mode === "signup" ? <SignupPreview /> : mode === "sent" || mode === "complete" ? (
           <div className={styles.result} role="status">
-            <p>{mode === "sent" ? "이메일의 재설정 링크를 누르면 새로운 비밀번호를 설정할 수 있어요." : "새로운 비밀번호로 로그인해주세요."}</p>
-            <button className={styles.submit} type="button" onClick={() => changeMode(mode === "sent" ? "reset" : "signin")}>
-              {mode === "sent" ? "비밀번호 재설정" : "로그인하기"}
-            </button>
+            <p>{mode === "sent" ? "가입한 이메일이라면 재설정 링크를 보냈어요. 메일의 링크를 누르면 새로운 비밀번호를 설정할 수 있어요." : "새로운 비밀번호로 로그인해주세요."}</p>
+            {mode === "sent" && !isLocalDesignMode ? <p>메일이 오지 않으면 스팸함을 확인해주세요. 링크는 1시간 동안 쓸 수 있어요.</p> : null}
+            {/* The design prototype skips the email and goes straight to the reset screen. */}
+            {mode === "complete" || isLocalDesignMode ? (
+              <button className={styles.submit} type="button" onClick={() => changeMode(mode === "sent" ? "reset" : "signin")}>
+                {mode === "sent" ? "비밀번호 재설정" : "로그인하기"}
+              </button>
+            ) : null}
             {mode === "sent" ? <button className={styles.textButton} type="button" onClick={() => changeMode("recover")}>이메일 다시 입력하기</button> : null}
           </div>
         ) : (
