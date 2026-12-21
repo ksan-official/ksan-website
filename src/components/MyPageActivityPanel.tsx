@@ -15,6 +15,7 @@ import { useMyPageSearch } from "@/components/MyPageWorkspace";
 import styles from "@/components/MyPageWorkspace.module.css";
 import { LocalActivityBoard } from "@/components/LocalActivityBoard";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { createBrowserSupabaseClient, getBrowserSupabaseSession, hasSupabaseConfig } from "@/lib/supabase";
 
 export type MyPageSection = "profile" | "business" | "events" | "guides" | "community" | "pass-it-on";
@@ -575,6 +576,7 @@ export function MyPageActivityPanel({ section }: { section: MyPageSection }) {
                   {profileStatus ? <p className="mypage-photo-status">{profileStatus}</p> : null}
                 </div>
               )}
+              {!editingProfile && email ? <DeleteAccountSection /> : null}
             </div>
           ) : null}
           {section === "business" ? (
